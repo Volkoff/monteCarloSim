@@ -1,101 +1,90 @@
 import numpy as np
+from scipy.stats import norm, uniform, triang
 import matplotlib.pyplot as plt
 
-def run_simulation(N=1_000_000, seed=42, adjust_s3=False):
-    """Run Monte Carlo simulation of the watch assembly."""
-    np.random.seed(seed)
+# Set parameters
+n = 10000  # Number of simulations (matching your Arena trials)
+np.random.seed(42)  # For reproducibility
 
-    # Constants - Try larger case to see if we get reasonable results
-    case_length = 35.0  # Increased to see if we get feasible results
-    cost_per_fail = 5.0
+# Generate random samples
+d1 = norm.rvs(7.0, 0.4, size=n)
+d2 = uniform.rvs(9.1, 0.8, size=n)  # Range 9.1 to 9.9
+d3 = norm.rvs(6.5, 0.45, size=n)
+l = triang.rvs((8.0 - 7.6)/(8.4 - 7.6), loc=7.6, scale=8.4 - 7.6, size=n)
+sum_di = d1 + d2 + d3 + l - 2.0 - 1.5
+free_space = 30 - sum_di
 
-    # Generate random samples according to PDF specifications
-    d1 = np.random.normal(7.0, 0.4, N)  # S1: Normal(μ=7.0, σ=0.4)
-    d2 = np.random.uniform(9.1, 9.9, N)  # S2: Uniform(a=9.1, b=9.9)
-    
-    if adjust_s3:
-        # S3: Triangular(a=7.6, b=8.0, c=8.1) - MODIFIED
-        d3 = np.random.triangular(7.6, 8.0, 8.1, N)
-    else:
-        # S3: Normal(μ=6.5, σ=0.45) - ORIGINAL
-        d3 = np.random.normal(6.5, 0.45, N)
-    
-    # S4: Triangular(a=7.6, b=8.0, c=8.4) - always same
-    l = np.random.triangular(7.6, 8.0, 8.4, N)
+# Calculations for original
+not_fit = (sum_di > 28)
+prob_not_fit = np.mean(not_fit)
+prob_free_less_4 = np.mean(free_space < 4)
+cost_original = prob_not_fit * 5
 
-    # Compute total size and free space
-    total_size = d1 + d2 + d3 + l
-    free_space = case_length - total_size
+# New distribution for l (S3 adjustment for task 4)
+l_new = triang.rvs((8.0 - 7.6)/(8.1 - 7.6), loc=7.6, scale=8.1 - 7.6, size=n)
+sum_new = d1 + d2 + d3 + l_new - 2.0 - 1.5
+not_fit_new = (sum_new > 28)
+prob_not_fit_new = np.mean(not_fit_new)
+cost_new = prob_not_fit_new * 5
 
-    # Q1: Cannot place if free_space < 2.0 (need 1mm on each side)
-    p_cannot_place = np.mean(free_space < 2.0)
-    
-    # Q2: Total free space < 4mm
-    p_small_gap = np.mean(free_space < 4.0)
-    
-    # Q3: Expected cost per trial (not total cost)
-    expected_cost_per_trial = p_cannot_place * cost_per_fail
+# Results
+print(f"1. Probability cannot fit (original): {prob_not_fit:.4f}")
+print(f"2. Probability total free space < 4mm (original): {prob_free_less_4:.4f}")
+print(f"3. Expected wasted cost per verification (original): {cost_original:.4f} USD")
+print(f"   Mean sum (original): {np.mean(sum_di):.4f} mm")
+print(f"   Mean free space (original): {np.mean(free_space):.4f} mm")
 
-    return free_space, p_cannot_place, p_small_gap, expected_cost_per_trial
+print(f"\n4. New probability cannot fit: {prob_not_fit_new:.4f}")
+print(f"   New expected wasted cost per verification: {cost_new:.4f} USD")
+print(f"   Difference in expected wasted cost: {cost_original - cost_new:.4f} USD")
+print(f"   Mean sum (new): {np.mean(sum_new):.4f} mm")
 
+# Line graph showing cost comparison and savings
+plt.figure(figsize=(12, 8))
 
-def main():
-    print("=== Monte Carlo Simulation of Watch Assembly ===")
-    print("Delayed & Co. - Component Placement Analysis")
-    
-    N = 1_000_000
-    print(f"Running {N:,} simulations...")
+# Create subplot for cost comparison
+plt.subplot(2, 1, 1)
+trials = range(1, n+1)
+# Calculate cumulative costs over trials
+cumulative_cost_original = np.cumsum(not_fit) * 5 / trials
+cumulative_cost_new = np.cumsum(not_fit_new) * 5 / trials
+cumulative_savings = cumulative_cost_original - cumulative_cost_new
 
-    # --- Run simulation with original S3 parameters
-    free_space, p_cannot_place, p_small_gap, expected_cost = run_simulation(N, seed=42, adjust_s3=False)
+plt.plot(trials, cumulative_cost_original, label='Original Expected Cost (USD)', color='red', linewidth=2)
+plt.plot(trials, cumulative_cost_new, label='New Expected Cost (S3 Adjusted)', color='green', linewidth=2)
+plt.plot(trials, cumulative_savings, label='Cumulative Savings (USD)', color='blue', linewidth=2, linestyle='--')
+plt.title('Cost Comparison: Original vs S3 Adjusted Scenario')
+plt.xlabel('Number of Monte Carlo Trials')
+plt.ylabel('Expected Cost per Verification (USD)')
+plt.legend()
+plt.grid(True, alpha=0.3)
 
-    # --- Run simulation with modified S3 parameters  
-    free_space_new, p_cannot_place_new, p_small_gap_new, expected_cost_new = run_simulation(N, seed=42, adjust_s3=True)
+# Add final values as text
+plt.text(0.02, 0.98, f'Final Original Cost: ${cost_original:.4f}', 
+         transform=plt.gca().transAxes, verticalalignment='top',
+         bbox=dict(boxstyle='round', facecolor='red', alpha=0.3))
+plt.text(0.02, 0.88, f'Final New Cost: ${cost_new:.4f}', 
+         transform=plt.gca().transAxes, verticalalignment='top',
+         bbox=dict(boxstyle='round', facecolor='green', alpha=0.3))
+plt.text(0.02, 0.78, f'Total Savings: ${cost_original - cost_new:.4f}', 
+         transform=plt.gca().transAxes, verticalalignment='top',
+         bbox=dict(boxstyle='round', facecolor='blue', alpha=0.3))
 
-    cost_savings = expected_cost - expected_cost_new
+# Second subplot showing the difference over time
+plt.subplot(2, 1, 2)
+plt.plot(trials, cumulative_savings, label='Cumulative Savings', color='purple', linewidth=3)
+plt.axhline(y=0, color='black', linestyle='-', alpha=0.5)
+plt.title('Cumulative Savings from S3 Adjustment Over Time')
+plt.xlabel('Number of Monte Carlo Trials')
+plt.ylabel('Cumulative Savings (USD)')
+plt.legend()
+plt.grid(True, alpha=0.3)
 
-    # --- Display results according to PDF questions
-    print("\n" + "="*50)
-    print("ANSWERS TO PDF QUESTIONS:")
-    print("="*50)
-    
-    print(f"\nQ1: P(cannot place S1-S4) = {p_cannot_place:.4f}")
-    print(f"Q2: P(total free space < 4mm) = {p_small_gap:.4f}")
-    print(f"Q3: Expected verification cost per trial = ${expected_cost:.4f}")
-    
-    print(f"\n--- After S3 parameter adjustment ---")
-    print(f"Q1: P(cannot place S1-S4) = {p_cannot_place_new:.4f}")
-    print(f"Q2: P(total free space < 4mm) = {p_small_gap_new:.4f}")
-    print(f"Q3: Expected verification cost per trial = ${expected_cost_new:.4f}")
-    print(f"Q4: Savings per trial = ${cost_savings:.4f}")
+# Add final savings value
+plt.text(0.02, 0.98, f'Final Cumulative Savings: ${cost_original - cost_new:.4f}', 
+         transform=plt.gca().transAxes, verticalalignment='top',
+         bbox=dict(boxstyle='round', facecolor='purple', alpha=0.3))
 
-    # --- Visualizations
-    plt.figure(figsize=(12, 4))
-    
-    plt.subplot(1, 2, 1)
-    plt.hist(free_space, bins=100, color='skyblue', edgecolor='black', alpha=0.7, label='Original')
-    plt.hist(free_space_new, bins=100, color='lightcoral', edgecolor='black', alpha=0.7, label='S3 Adjusted')
-    plt.axvline(x=2.0, color='red', linestyle='--', label='Min feasible (2mm)')
-    plt.axvline(x=4.0, color='orange', linestyle='--', label='Q2 threshold (4mm)')
-    plt.title("Distribution of Total Free Space")
-    plt.xlabel("Free space [mm]")
-    plt.ylabel("Frequency")
-    plt.legend()
-    plt.grid(True, alpha=0.3)
-    
-    plt.subplot(1, 2, 2)
-    plt.bar(["Original", "S3 Adjusted"], [expected_cost, expected_cost_new],
-            color=["skyblue", "lightcoral"])
-    plt.title("Expected Verification Cost per Trial")
-    plt.ylabel("Cost [USD]")
-    plt.grid(True, alpha=0.3)
-    
-    plt.tight_layout()
-    plt.savefig('watch_simulation_results.png', dpi=150, bbox_inches='tight')
-    plt.show()
-    
-    print(f"\nResults saved to 'watch_simulation_results.png'")
-
-
-if __name__ == "__main__":
-    main()
+plt.tight_layout()
+plt.savefig('cost_savings_line_graph.png', dpi=300, bbox_inches='tight')
+plt.show()
